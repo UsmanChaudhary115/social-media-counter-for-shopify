@@ -1,0 +1,12 @@
+{
+    "sqltools.connections": [
+        {
+            "previewLimit": 50,
+            "driver": "SQLite",
+            "name": "devsqlite",
+            "group": "dev",
+            "database": "${workspaceFolder:project}/prisma/dev.sqlite"
+        }
+    ],
+    "sqltools.useNodeRuntime": true
+}
