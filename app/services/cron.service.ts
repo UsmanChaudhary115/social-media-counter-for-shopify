@@ -3,7 +3,7 @@ import { runDailyMetricsJob, recordJobResult, type ScheduledJobResult } from "./
 
 // Cron job manager
 class CronJobManager {
-  private jobs: Map<string, cron.ScheduledTask> = new Map();
+  private jobs: Map<string, ReturnType<typeof cron.schedule>> = new Map();
   private isInitialized = false;
 
   // Initialize all scheduled jobs
@@ -78,11 +78,7 @@ class CronJobManager {
           if (!health.systemHealthy) {
             console.log(`⚠️  System health issues detected: ${health.issues.join(", ")}`);
           }
-          
-          // Log critical issues
-          if (health.stats.expiredTokens > 10) {
-            console.log(`🔑 Warning: ${health.stats.expiredTokens} expired tokens detected`);
-          }
+           
           
           if (health.stats.blockedAccounts > health.stats.apiConnectedAccounts * 0.2) {
             console.log(`🚫 Warning: High account block rate (${health.stats.blockedAccounts}/${health.stats.apiConnectedAccounts})`);
@@ -140,7 +136,18 @@ class CronJobManager {
   public getJobsStatus(): Record<string, boolean> {
     const status: Record<string, boolean> = {};
     this.jobs.forEach((job, name) => {
-      status[name] = job.getStatus();
+      const jobStatus = job.getStatus();
+      if (typeof jobStatus === "boolean") {
+        status[name] = jobStatus;
+      } else if (typeof jobStatus === "string") {
+        status[name] = jobStatus === "success";
+      } else if (jobStatus instanceof Promise) {
+        // If getStatus returns a Promise, resolve it synchronously is not possible here
+        // Set as false or handle as needed
+        status[name] = false;
+      } else {
+        status[name] = false;
+      }
     });
     return status;
   }
@@ -261,10 +268,22 @@ export function getCronJobsStatus(): {
 }
 
 // Manually trigger a specific job
-export async function triggerCronJob(jobName: string): Promise<boolean> {
-  return await cronManager.triggerJob(jobName);
-}
+// export async function triggerCronJob(jobName: string): Promise<boolean> {
+//   return await cronManager.triggerJob(jobName);
+// }
+// export async function triggerCronJob(jobName: string): Promise<boolean> {
+//   return await cronManager.triggerJob(jobName);
+// }
 
+export async function triggerCronJob(jobName: string): Promise<boolean> {
+  const result = await cronManager.triggerJob(jobName);
+  // If result is a string, check for "success"
+  if (typeof result === "string") {
+    return result === "success";
+  }  
+  // Fallback: treat any truthy value as success
+  return !!result;
+}
 // Job management utilities for development
 export const cronUtils = {
   // Force run daily job now (for testing)

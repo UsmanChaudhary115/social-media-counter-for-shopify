@@ -14,26 +14,22 @@ function isPlatform(value: string): value is Platform {
  
 
 // Plan types and their limits
-export enum PlanType {
-  FREE = "free",
-  BASIC = "basic", 
-  PRO = "pro",
-  ENTERPRISE = "enterprise"
-}
+// Use BillingPlan from Prisma schema
+export type BillingPlan = "None" | "basic" | "pro" | "growth";
 
 // Plan limits configuration
 export const PLAN_LIMITS = {
-  [PlanType.FREE]: {
+  None: {
     maxAccounts: 2,
     maxMetricsPerDay: 10,
-    allowedPlatforms: ["instagram", "facebook", ],
+    allowedPlatforms: ["instagram", "facebook"],
     features: {
       autoRefresh: false,
       advancedMetrics: false,
       exportData: false,
     }
   },
-  [PlanType.BASIC]: {
+  basic: {
     maxAccounts: 5,
     maxMetricsPerDay: 50,
     allowedPlatforms: ["instagram", "facebook", "youtube"],
@@ -43,7 +39,7 @@ export const PLAN_LIMITS = {
       exportData: true,
     }
   },
-  [PlanType.PRO]: {
+  pro: {
     maxAccounts: 15,
     maxMetricsPerDay: 200,
     allowedPlatforms: ["instagram", "facebook", "youtube", "tiktok"],
@@ -53,7 +49,7 @@ export const PLAN_LIMITS = {
       exportData: true,
     }
   },
-  [PlanType.ENTERPRISE]: {
+  growth: {
     maxAccounts: -1, // Unlimited
     maxMetricsPerDay: -1, // Unlimited
     allowedPlatforms: ["instagram", "facebook", "youtube", "tiktok", "pinterest"],
@@ -66,14 +62,13 @@ export const PLAN_LIMITS = {
 } as const;
 
 // Get shop's current plan (default to FREE if not set)
-export async function getShopPlan(shopId: string): Promise<PlanType> {
+export async function getShopPlan(shopId: string): Promise<BillingPlan> {
   const shop = await prisma.shop.findUnique({
     where: { id: shopId },
-    select: { plan: true },
+    select: { billingPlan: true },
   });
-
-  // Default to FREE plan if not set
-  return (shop?.plan as PlanType) || PlanType.FREE;
+  // Default to None plan if not set
+  return (shop?.billingPlan as BillingPlan) || "None";
 }
 
 // Check if shop can add more accounts
@@ -108,8 +103,7 @@ export async function canAddAccount(shopId: string, platform: string): Promise<{
     const currentAccountCount = await prisma.socialAccount.count({
       where: {
         shopId,
-        isActive: true,
-        input_mode: "api",
+        isActive: true, 
       },
     });
 
@@ -195,8 +189,7 @@ async function getMetricsUsageToday(shopId: string): Promise<number> {
   // Count successful metrics updates today
   const usage = await prisma.socialAccount.count({
     where: {
-      shopId,
-      input_mode: "api",
+      shopId, 
       updatedAt: {
         gte: startOfDay,
         lt: endOfDay,
@@ -230,8 +223,7 @@ export async function getShopPlanLimits(shopId: string) {
   const currentAccountCount = await prisma.socialAccount.count({
     where: {
       shopId,
-      isActive: true,
-      input_mode: "api",
+      isActive: true, 
     },
   });
 
@@ -286,38 +278,35 @@ export async function shouldBlockAccount(shopId: string, platform: string): Prom
 }
 
 // Get upgrade recommendations based on current usage
-export function getUpgradeRecommendation(shopId: string, currentPlan: PlanType): {
+export function getUpgradeRecommendation(shopId: string, currentPlan: BillingPlan): {
   shouldUpgrade: boolean;
-  recommendedPlan?: PlanType;
+  recommendedPlan?: BillingPlan;
   reasons: string[];
 } {
   const currentLimits = PLAN_LIMITS[currentPlan];
   const reasons = [];
-  let recommendedPlan: PlanType | undefined;
+  let recommendedPlan: BillingPlan | undefined;
 
   switch (currentPlan) {
-    case PlanType.FREE:
+    case "None":
       reasons.push("Unlock YouTube analytics");
       reasons.push("Enable automatic daily metrics refresh");
       reasons.push("Add up to 5 social accounts");
-      recommendedPlan = PlanType.BASIC;
+      recommendedPlan = "basic";
       break;
-    
-    case PlanType.BASIC:
+    case "basic":
       reasons.push("Add TikTok analytics");
       reasons.push("Advanced engagement metrics");
       reasons.push("Up to 15 social accounts");
-      recommendedPlan = PlanType.PRO;
+      recommendedPlan = "pro";
       break;
-    
-    case PlanType.PRO:
+    case "pro":
       reasons.push("Unlimited accounts and metrics");
       reasons.push("Priority support");
       reasons.push("Custom integrations");
-      recommendedPlan = PlanType.ENTERPRISE;
+      recommendedPlan = "growth";
       break;
-    
-    case PlanType.ENTERPRISE:
+    case "growth":
       // No upgrade needed
       break;
   }

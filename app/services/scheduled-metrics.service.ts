@@ -1,16 +1,9 @@
 import prisma from "../db.server";
-import { updateAccountMetricsFromAPI, updateAllShopMetricsFromAPI } from "./metrics.service";
+import { updateAllSocialMetrics } from "./metrics.service";
 import { 
-  canFetchMetrics, 
-  shouldBlockAccount, 
-  recordMetricsUsage,
-  getShopPlan,
-  PlanType 
+  canFetchMetrics,
 } from "./plan-limits.service";
-import {
-  sendPlanLimitNotification,
-  sendAccountBlockedNotification,
-  sendMetricsLimitNotification,
+import { 
   clearExpiredNotifications
 } from "./notifications.service";
 
@@ -67,92 +60,91 @@ export async function runDailyMetricsJob(): Promise<ScheduledJobResult> {
       console.log(`🧹 Cleared ${expiredCount} expired notifications`);
     }
 
-    // Get all shops with API-connected accounts
-    const shopsWithApiAccounts = await prisma.shop.findMany({
+    // Get all shops with API-connected TikTok/YouTube accounts
+    const shops = await prisma.shop.findMany({
       where: {
         socialLinks: {
-          some: {
-            input_mode: "api",
+          some: { 
             isActive: true,
-            accessToken: { not: null },
+            platformId: { in: ["tiktok", "youtube"] },
           },
         },
       },
       select: {
         id: true,
         shopDomain: true,
-        plan: true,
         socialLinks: {
-          where: {
-            input_mode: "api",
+          where: { 
             isActive: true,
-            accessToken: { not: null },
+            platformId: { in: ["tiktok", "youtube"] },
           },
           select: {
             id: true,
             platformId: true,
             profileName: true,
-            blocked_by_plan: true,
           },
         },
       },
     });
 
-    result.totalShops = shopsWithApiAccounts.length;
-    console.log(`🏪 Found ${result.totalShops} shops with API-connected accounts`);
+    result.totalShops = shops.length;
+    result.totalAccounts = shops.reduce(
+      (sum: number, shop: { socialLinks: { id: string; platformId: string; profileName: string }[] }) => sum + shop.socialLinks.length,
+      0
+    );
 
-    for (const shop of shopsWithApiAccounts) {
-      console.log(`\n🔄 Processing shop: ${shop.shopDomain} (${shop.socialLinks.length} accounts)`);
-      result.totalAccounts += shop.socialLinks.length;
-
-      try {
-        // Check if shop can fetch metrics today
-        const metricsCheck = await canFetchMetrics(shop.id);
-        
-        if (!metricsCheck.allowed) {
-          console.log(`⏭️  Skipping shop ${shop.shopDomain}: ${metricsCheck.reason}`);
-          
-          // Send notification if it's a metrics limit issue
-          if (metricsCheck.reason?.includes("Daily metrics limit reached")) {
-            await sendMetricsLimitNotification(
-              shop.id,
-              metricsCheck.usedToday || 0,
-              metricsCheck.dailyLimit || 0
-            );
-            result.notifications.metricsLimitReached++;
-          }
-          
-          continue;
-        }
-
-        const shopResult = await processShopAccounts(shop.id, shop.socialLinks);
-        
-        result.accountsUpdated += shopResult.updated;
-        result.accountsBlocked += shopResult.blocked;
-        result.errors.push(...shopResult.errors);
-        result.notifications.accountBlocked += shopResult.notifications.accountBlocked;
-        result.notifications.planLimitAlerts += shopResult.notifications.planLimitAlerts;
-        
-        result.shopsProcessed++;
-        
-      } catch (error) {
-        console.error(`❌ Error processing shop ${shop.shopDomain}:`, error);
+    for (const shop of shops) {
+      // Check plan limits for this shop
+      const metricsCheck = await canFetchMetrics(shop.id);
+      if (!metricsCheck.allowed) {
+        result.notifications.metricsLimitReached++;
         result.errors.push({
           shopId: shop.id,
-          error: error instanceof Error ? error.message : "Unknown error",
+          error: metricsCheck.reason || "Plan limit exceeded",
         });
+        continue;
       }
+
+      // Only update metrics for accounts in this shop
+      for (const account of shop.socialLinks) {
+        try {
+          let metrics;
+          if (account.platformId === "tiktok") {
+            metrics = await import("./metrics.service").then(m => m.fetchTikTokMetricsByUsername(account.profileName));
+          } else if (account.platformId === "youtube") {
+            metrics = await import("./metrics.service").then(m => m.fetchYouTubeMetricsByUsername(account.profileName));
+          } else {
+            continue;
+          }
+          await prisma.socialAccount.update({
+            where: { id: account.id },
+            data: {
+              followers: metrics.followers ?? 0,
+              likes: metrics.likes ?? 0,
+              views: metrics.views ?? 0,
+              posts: metrics.posts ?? 0,
+              profileName: metrics.profileName, 
+            },
+          });
+          result.accountsUpdated++;
+        } catch (error) {
+          result.errors.push({
+            shopId: shop.id,
+            accountId: account.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      result.shopsProcessed++;
     }
 
     result.endTime = new Date();
     const duration = result.endTime.getTime() - result.startTime.getTime();
-    
+
     console.log(`\n✅ Daily metrics job ${jobId} completed in ${duration}ms`);
-    console.log(`📊 Summary: ${result.accountsUpdated} updated, ${result.accountsBlocked} blocked, ${result.errors.length} errors`);
-    console.log(`📧 Notifications: ${result.notifications.planLimitAlerts + result.notifications.accountBlocked + result.notifications.metricsLimitReached} sent`);
+    console.log(`📊 Summary: ${result.accountsUpdated} updated, ${result.errors.length} errors`);
 
     return result;
-
   } catch (error) {
     result.endTime = new Date();
     console.error(`💥 Daily metrics job ${jobId} failed:`, error);
@@ -162,123 +154,6 @@ export async function runDailyMetricsJob(): Promise<ScheduledJobResult> {
     });
     return result;
   }
-}
-
-// Process accounts for a specific shop
-async function processShopAccounts(
-  shopId: string,
-  accounts: Array<{
-    id: string;
-    platformId: string;
-    profileName: string;
-    blocked_by_plan: boolean;
-  }>
-): Promise<{
-  updated: number;
-  blocked: number;
-  errors: Array<{ shopId: string; accountId: string; error: string }>;
-  notifications: {
-    accountBlocked: number;
-    planLimitAlerts: number;
-  };
-}> {
-  const shopResult: {
-    updated: number;
-    blocked: number;
-    errors: Array<{ shopId: string; accountId: string; error: string }>;
-    notifications: {
-      accountBlocked: number;
-      planLimitAlerts: number;
-    };
-  } = {
-    updated: 0,
-    blocked: 0,
-    errors: [],
-    notifications: {
-      accountBlocked: 0,
-      planLimitAlerts: 0,
-    },
-  };
-
-  const successfulAccountIds: string[] = [];
-
-  for (const account of accounts) {
-    try {
-      // Check if account should be blocked by plan limits
-      const blockCheck = await shouldBlockAccount(shopId, account.platformId);
-      
-      if (blockCheck.blocked) {
-        // Mark account as blocked
-        await prisma.socialAccount.update({
-          where: { id: account.id },
-          data: {
-            blocked_by_plan: true,
-            block_reason: blockCheck.reason,
-            last_block_at: new Date(),
-          },
-        });
-
-        // Send notification if not already blocked
-        if (!account.blocked_by_plan) {
-          await sendAccountBlockedNotification(
-            shopId,
-            account.platformId,
-            account.profileName,
-            blockCheck.reason || "Plan limit exceeded"
-          );
-          shopResult.notifications.accountBlocked++;
-        }
-
-        shopResult.blocked++;
-        console.log(`🚫 Blocked ${account.platformId} account: ${account.profileName} - ${blockCheck.reason}`);
-        continue;
-      }
-
-      // If account was previously blocked but now unblocked, clear the flag
-      if (account.blocked_by_plan) {
-        await prisma.socialAccount.update({
-          where: { id: account.id },
-          data: {
-            blocked_by_plan: false,
-            block_reason: null,
-            last_block_at: null,
-          },
-        });
-        console.log(`Unblocked ${account.platformId} account: ${account.profileName}`);
-      }
-
-      // Fetch metrics for the account
-      const updateResult = await updateAccountMetricsFromAPI(account.id);
-      
-      if (updateResult.success) {
-        successfulAccountIds.push(account.id);
-        shopResult.updated++;
-        console.log(`📊 Updated ${account.platformId} metrics for: ${account.profileName}`);
-      } else {
-        shopResult.errors.push({
-          shopId,
-          accountId: account.id,
-          error: updateResult.error || "Unknown error",
-        });
-        console.log(`❌ Failed to update ${account.platformId} metrics for: ${account.profileName} - ${updateResult.error}`);
-      }
-
-    } catch (error) {
-      shopResult.errors.push({
-        shopId,
-        accountId: account.id,
-        error: error instanceof Error ? error.message : "Unknown error",
-      });
-      console.error(`💥 Error processing account ${account.profileName}:`, error);
-    }
-  }
-
-  // Record metrics usage for successful updates
-  if (successfulAccountIds.length > 0) {
-    await recordMetricsUsage(shopId, successfulAccountIds);
-  }
-
-  return shopResult;
 }
 
 // Get job execution history (stored in memory for development)
@@ -301,68 +176,6 @@ export function recordJobResult(result: ScheduledJobResult): void {
   if (jobHistory.size > 100) {
     const oldestKeys = Array.from(jobHistory.keys()).slice(0, jobHistory.size - 100);
     oldestKeys.forEach(key => jobHistory.delete(key));
-  }
-}
-
-// Manually trigger metrics job for a specific shop (for testing)
-export async function runMetricsJobForShop(shopId: string): Promise<{
-  success: boolean;
-  updated: number;
-  blocked: number;
-  errors: string[];
-}> {
-  console.log(`🎯 Running manual metrics job for shop: ${shopId}`);
-
-  try {
-    const shop = await prisma.shop.findUnique({
-      where: { id: shopId },
-      select: {
-        shopDomain: true,
-        socialLinks: {
-          where: {
-            input_mode: "api",
-            isActive: true,
-            accessToken: { not: null },
-          },
-          select: {
-            id: true,
-            platformId: true,
-            profileName: true,
-            blocked_by_plan: true,
-          },
-        },
-      },
-    });
-
-    if (!shop) {
-      return { success: false, updated: 0, blocked: 0, errors: ["Shop not found"] };
-    }
-
-    const result = await processShopAccounts(shopId, shop.socialLinks);
-    
-    // Record usage for successful updates
-    if (result.updated > 0) {
-      const successfulIds = shop.socialLinks
-        .filter(acc => !result.errors.some(err => err.accountId === acc.id))
-        .map(acc => acc.id);
-      await recordMetricsUsage(shopId, successfulIds);
-    }
-
-    return {
-      success: true,
-      updated: result.updated,
-      blocked: result.blocked,
-      errors: result.errors.map(err => err.error),
-    };
-
-  } catch (error) {
-    console.error(`Manual metrics job failed for shop ${shopId}:`, error);
-    return {
-      success: false,
-      updated: 0,
-      blocked: 0,
-      errors: [error instanceof Error ? error.message : "Unknown error"],
-    };
   }
 }
 
@@ -426,10 +239,8 @@ export async function estimateJobDuration(): Promise<{
   eligibleShops: number;
 }> {
   const apiAccounts = await prisma.socialAccount.count({
-    where: {
-      input_mode: "api",
-      isActive: true,
-      accessToken: { not: null },
+    where: { 
+      isActive: true, 
       blocked_by_plan: false,
     },
   });
@@ -437,10 +248,9 @@ export async function estimateJobDuration(): Promise<{
   const eligibleShops = await prisma.shop.count({
     where: {
       socialLinks: {
-        some: {
-          input_mode: "api",
+        some: { 
           isActive: true,
-          accessToken: { not: null },
+    // accessToken is NOT required for TikTok/YouTube public fetch
           blocked_by_plan: false,
         },
       },
@@ -489,7 +299,7 @@ export async function resetBlockedAccounts(shopId?: string): Promise<{
     },
   });
 
-  const affectedShops = [...new Set(blockedAccounts.map(acc => acc.shop.shopDomain))];
+  const affectedShops = [...new Set(blockedAccounts.map((acc: { shop: { shopDomain: string } }) => acc.shop.shopDomain))] as string[];
 
   console.log(`🔓 Reset ${blockedAccounts.length} blocked accounts across ${affectedShops.length} shops`);
 
@@ -507,8 +317,7 @@ export async function healthCheckScheduledJobs(): Promise<{
   stats: {
     totalShops: number;
     apiConnectedAccounts: number;
-    blockedAccounts: number;
-    expiredTokens: number;
+    blockedAccounts: number; 
   };
 }> {
   const issues: string[] = [];
@@ -524,22 +333,14 @@ export async function healthCheckScheduledJobs(): Promise<{
   // Get system statistics
   const totalShops = await prisma.shop.count();
   const apiConnectedAccounts = await prisma.socialAccount.count({
-    where: {
-      input_mode: "api",
+    where: { 
       isActive: true,
-      accessToken: { not: null },
+  // accessToken is NOT required for TikTok/YouTube public fetch
     },
   });
   const blockedAccounts = await prisma.socialAccount.count({
     where: { blocked_by_plan: true },
-  });
-  const expiredTokens = await prisma.socialAccount.count({
-    where: {
-      input_mode: "api",
-      expiresAt: { lt: new Date() },
-      accessToken: { not: null },
-    },
-  });
+  }); 
 
   // Check for issues
   if (apiConnectedAccounts === 0) {
@@ -552,15 +353,6 @@ export async function healthCheckScheduledJobs(): Promise<{
     recommendations.push("Review blocked accounts and notify shops about upgrade options");
   }
 
-  if (expiredTokens > 0) {
-    issues.push(`${expiredTokens} accounts have expired tokens`);
-    recommendations.push("Implement token refresh mechanism or notify users to reconnect");
-  }
-
-  if (expiredTokens / Math.max(apiConnectedAccounts, 1) > 0.1) {
-    issues.push("High token expiration rate (>10%)");
-    recommendations.push("Review OAuth token refresh implementation");
-  }
 
   return {
     systemHealthy: issues.length === 0,
@@ -569,8 +361,7 @@ export async function healthCheckScheduledJobs(): Promise<{
     stats: {
       totalShops,
       apiConnectedAccounts,
-      blockedAccounts,
-      expiredTokens,
+      blockedAccounts, 
     },
   };
 }

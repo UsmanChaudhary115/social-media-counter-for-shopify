@@ -2,9 +2,12 @@
 
 client_id = "72622249f28fad1dfb39724ff878e184"
 name = "social-media-counter"
-application_url = "https://madrid-participation-version-algorithms.trycloudflare.com"
+application_url = "https://example.com/"
 embedded = true
 handle = "social-media-counter-3"
+
+[build]
+automatically_update_urls_on_dev = true
 
 [webhooks]
 api_version = "2025-07"
@@ -14,10 +17,7 @@ api_version = "2025-07"
 scopes = ""
 
 [auth]
-redirect_urls = ["https://madrid-participation-version-algorithms.trycloudflare.com/auth/callback", "https://madrid-participation-version-algorithms.trycloudflare.com/auth/shopify/callback", "https://madrid-participation-version-algorithms.trycloudflare.com/api/auth/callback"]
+redirect_urls = [ "https://example.com/api/auth" ]
 
 [pos]
 embedded = false
-
-[build]
-automatically_update_urls_on_dev = true

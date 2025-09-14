@@ -7,7 +7,6 @@ import {
 } from "@remix-run/node";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
-import "./server-init"; // Initialize cron jobs
 
 export const streamTimeout = 5000;
 

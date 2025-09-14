@@ -1,10 +1,10 @@
 import prisma from "../db.server";
-import { PlanType, getUpgradeRecommendation } from "./plan-limits.service";
+import { getUpgradeRecommendation, BillingPlan } from "./plan-limits.service";
 
 // Notification types
 export enum NotificationType {
   PLAN_LIMIT_REACHED = "plan_limit_reached",
-  ACCOUNT_BLOCKED = "account_blocked", 
+  ACCOUNT_BLOCKED = "account_blocked",
   METRICS_LIMIT_REACHED = "metrics_limit_reached",
   UPGRADE_RECOMMENDATION = "upgrade_recommendation",
 }
@@ -40,12 +40,12 @@ export async function sendPlanLimitNotification(
 ): Promise<void> {
   const shop = await prisma.shop.findUnique({
     where: { id: shopId },
-    select: { shopDomain: true, plan: true },
+    select: { shopDomain: true, billingPlan: true },
   });
 
   if (!shop) return;
 
-  const currentPlan = (shop.plan as PlanType) || PlanType.FREE;
+  const currentPlan = (shop.billingPlan as BillingPlan) || "None";
   const upgrade = getUpgradeRecommendation(shopId, currentPlan);
 
   const notification: Notification = {
@@ -82,7 +82,7 @@ export async function sendAccountBlockedNotification(
 ): Promise<void> {
   const shop = await prisma.shop.findUnique({
     where: { id: shopId },
-    select: { shopDomain: true, plan: true },
+    select: { shopDomain: true, billingPlan: true },
   });
 
   if (!shop) return;
@@ -118,7 +118,7 @@ export async function sendMetricsLimitNotification(
 ): Promise<void> {
   const shop = await prisma.shop.findUnique({
     where: { id: shopId },
-    select: { shopDomain: true, plan: true },
+    select: { shopDomain: true, billingPlan: true },
   });
 
   if (!shop) return;
@@ -149,7 +149,7 @@ export async function sendMetricsLimitNotification(
 // Send upgrade recommendation notification
 export async function sendUpgradeRecommendationNotification(
   shopId: string,
-  currentPlan: PlanType,
+  currentPlan: BillingPlan,
   triggerReason: string
 ): Promise<void> {
   const shop = await prisma.shop.findUnique({
@@ -311,8 +311,8 @@ export interface EmailNotificationData {
 // Generate email content for plan limit notifications
 export function generateUpgradeEmailContent(
   shopDomain: string,
-  currentPlan: PlanType,
-  recommendedPlan: PlanType,
+  currentPlan: BillingPlan,
+  recommendedPlan: BillingPlan,
   reasons: string[]
 ): EmailNotificationData {
   const subject = `${shopDomain} - Upgrade to ${recommendedPlan} Plan`;

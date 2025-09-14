@@ -3,10 +3,9 @@
         {
             "previewLimit": 50,
             "driver": "SQLite",
-            "name": "devsqlite",
-            "group": "dev",
-            "database": "${workspaceFolder:project}/prisma/dev.sqlite"
+            "name": "test",
+            "group": "test",
+            "database": "C:\\Users\\Usman\\Desktop\\project\\prisma\\dev.sqlite"
         }
-    ],
-    "sqltools.useNodeRuntime": true
+    ]
 }
