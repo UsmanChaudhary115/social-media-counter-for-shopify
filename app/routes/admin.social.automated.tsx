@@ -64,36 +64,6 @@ export default function AdminSocialsAutomated() {
   );
   const [error, setError] = useState<string>("");
 
-  // async function handleFetchMetrics(index: number) {
-  //   setError("");
-  //   const entry = formState[index];
-  //   if (!entry.profileName) {
-  //     setError("Profile name is required");
-  //     return;
-  //   }
-  //   try {
-  //     const result = await triggerFetchMetrics(entry.platformId, entry.profileName, shopDomain);
-  //     if (result.success && result.metrics) {
-  //       setFormState((prev) => {
-  //         const updated = [...prev];
-  //         updated[index] = {
-  //           ...updated[index],
-  //           followers: result.metrics.followers?.toString() ?? "",
-  //           likes: result.metrics.likes?.toString() ?? "",
-  //           views: result.metrics.views?.toString() ?? "",
-  //           posts: result.metrics.posts?.toString() ?? "",
-  //           avatar: result.metrics.avatar ?? "",
-  //           isActive: true,
-  //         };
-  //         return updated;
-  //       });
-  //     } else {
-  //       setError(result.error || "Failed to fetch metrics");
-  //     }
-  //   } catch (err: any) {
-  //     setError(err.message || "Failed to fetch metrics");
-  //   }
-  // }
   async function handleFetchMetrics(index: number) {
   setError("");
   const entry = formState[index];
@@ -122,6 +92,20 @@ export default function AdminSocialsAutomated() {
         return updated;
       });
     } else {
+      // If Pinterest and error indicates auth required, redirect to OAuth
+      if (
+        entry.platformId === "pinterest" &&
+        result.error &&
+        result.error.toLowerCase().includes("access token not found")
+      ) {
+        console.log("Redirecting to Pinterest OAuth: /auth/pinterest/start");
+        if (window.top) {
+          window.top.location.href = "/auth/pinterest/start";
+        } else {
+          window.location.href = "/auth/pinterest/start";
+        }
+        return;
+      }
       setError(result.error || "Failed to fetch metrics");
       console.error("Fetch metrics failed:", result.error);
     }
@@ -198,15 +182,13 @@ export default function AdminSocialsAutomated() {
                         disabled={!entry.isActive}
                         autoComplete="off"
                       />
-                      {(["tiktok", "youtube"].includes(entry.platformId)) && (
-                        <Button
-                          onClick={() => handleFetchMetrics(index)}
-                          disabled={!entry.isActive || !entry.profileName || fetcher.state === "submitting"}
-                          loading={fetcher.state === "submitting"}
-                        >
-                          Fetch {platform.name} Metrics
-                        </Button>
-                      )}
+                      <Button
+                        onClick={() => handleFetchMetrics(index)}
+                        disabled={!entry.isActive || !entry.profileName || fetcher.state === "submitting"}
+                        loading={fetcher.state === "submitting"}
+                      >
+                        Fetch {platform.name} Metrics
+                      </Button>
                       <TextField
                         label="Posts"
                         type="number"

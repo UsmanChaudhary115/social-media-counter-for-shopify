@@ -2,7 +2,7 @@
 
 client_id = "b9e96eb95b513b9eca2cedead8c1492a"
 name = "social-media-counter"
-application_url = "https://situation-satisfied-swaziland-brothers.trycloudflare.com"
+application_url = "https://physical-engines-adjustable-peaceful.trycloudflare.com"
 embedded = true
 handle = "social-media-counter-4"
 
@@ -18,7 +18,7 @@ api_version = "2025-07"
 scopes = ""
 
 [auth]
-redirect_urls = ["https://situation-satisfied-swaziland-brothers.trycloudflare.com/auth/callback", "https://situation-satisfied-swaziland-brothers.trycloudflare.com/auth/shopify/callback", "https://situation-satisfied-swaziland-brothers.trycloudflare.com/api/auth/callback"]
+redirect_urls = ["https://physical-engines-adjustable-peaceful.trycloudflare.com/auth/callback", "https://physical-engines-adjustable-peaceful.trycloudflare.com/auth/shopify/callback", "https://physical-engines-adjustable-peaceful.trycloudflare.com/api/auth/callback"]
 
 [pos]
 embedded = false

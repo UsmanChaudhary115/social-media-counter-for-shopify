@@ -1,89 +1,43 @@
-// // app/services/metrics.service.ts
-// import fetch from "node-fetch";
+// Pinterest v5 API fetcher
+export async function fetchPinterestMetricsByUsername(username: string, shopDomain: string): Promise<NormalizedMetrics> {
+  // Find the Pinterest account and token for this shop
+  const prisma = (await import("../db.server")).default;
+  const shop = await prisma.shop.findUnique({ where: { shopDomain } });
+  if (!shop) throw new Error("Shop not found");
+  const pinterestAccount = await prisma.socialAccount.findFirst({
+    where: { shopId: shop.id, platformId: "pinterest" },
+    include: { token: true },
+  });
+  if (!pinterestAccount || !pinterestAccount.token?.accessToken) {
+    throw new Error("Pinterest account or access token not found. Please authenticate first.");
+  }
+  const accessToken = pinterestAccount.token.accessToken;
 
-// export interface NormalizedMetrics {
-//   profileName: string;
-//   followers: number | null;
-//   likes: number | null;
-//   views: number | null;
-//   posts: number | null;
-//   avatar?: string;
-//   additionalData?: {
-//     description?: string;
-//     lastUpdated: string;
-//   };
-// }
-
-// export async function fetchYouTubeMetricsByUsername(username: string): Promise<NormalizedMetrics> {
-//   const apiKey = process.env.YOUTUBE_API_KEY;
-//   if (!apiKey) throw new Error("YouTube API key not set");
-
-//   const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(
-//     username
-//   )}&type=channel&key=${apiKey}`;
-//   const searchRes = await fetch(searchUrl);
-//   if (!searchRes.ok) throw new Error("YouTube search API error");
-//   const searchData = (await searchRes.json()) as {
-//     items?: Array<{ id?: { channelId?: string } }>;
-//   };
-//   const channelId = searchData.items?.[0]?.id?.channelId;
-//   if (!channelId) throw new Error("Channel not found for username");
-
-//   const statsUrl = `https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet&id=${channelId}&key=${apiKey}`;
-//   const statsRes = await fetch(statsUrl);
-//   if (!statsRes.ok) throw new Error("YouTube channel API error");
-//   const statsData = (await statsRes.json()) as { items?: Array<any> };
-//   const channel = statsData.items?.[0];
-//   if (!channel) throw new Error("Channel data not found");
-
-//   return {
-//     profileName: channel.snippet.title,
-//     followers: parseInt(channel.statistics.subscriberCount) || 0,
-//     likes: null,
-//     views: parseInt(channel.statistics.viewCount) || 0,
-//     posts: parseInt(channel.statistics.videoCount) || 0,
-//     avatar: channel.snippet.thumbnails?.default?.url,
-//     additionalData: {
-//       description: channel.snippet.description,
-//       lastUpdated: new Date().toISOString(),
-//     },
-//   };
-// }
-
-// export async function fetchTikTokMetricsByUsername(username: string): Promise<NormalizedMetrics> {
-//   const apiKey = process.env.TIKAPI_KEY;
-//   if (!apiKey) throw new Error("TikAPI API key not set");
-
-//   const response = await fetch(`https://api.tikapi.io/public/check?username=${encodeURIComponent(username)}`, {
-//     headers: {
-//       Authorization: apiKey,
-//     },
-//   });
-//   if (!response.ok) {
-//     throw new Error(`TikAPI error: ${response.status} ${response.statusText}`);
-//   }
-//   const result = await response.json() as any;
-//   if (result.status !== "success" || !result.data) {
-//     throw new Error("TikAPI returned error or missing data");
-//   }
-//   return {
-//     profileName: result.data.username,
-//     followers: result.data.follower_count,
-//     likes: result.data.likes_count,
-//     views: null,
-//     posts: result.data.video_count,
-//     avatar: result.data.avatar,
-//     additionalData: {
-//       lastUpdated: new Date().toISOString(),
-//     },
-//   };
-// }
-
-
+  // Fetch user info from Pinterest v5 API
+  const res = await fetch("https://api.pinterest.com/v5/user_account", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Pinterest API error: ${res.status} ${errText}`);
+  }
+  const data = await res.json();
+  // Normalize Pinterest data (adjust fields as needed)
+  return {
+    profileName: data.username || username,
+    followers: data.follower_count || 0,
+    likes: null,
+    views: null,
+    posts: data.pin_count || 0,
+    avatar: data.profile_image || undefined,
+    additionalData: {
+      description: data.about || "",
+      lastUpdated: new Date().toISOString(),
+    },
+  };
+}
 import fetch from "node-fetch";
 import TikAPI  from "tikapi";
-import ValidationException from "tikapi";
-import ResponseException from "tikapi";
 
 export interface NormalizedMetrics {
   profileName: string;
@@ -141,7 +95,7 @@ export async function fetchYouTubeMetricsByUsername(username: string): Promise<N
     }
 
     return {
-      profileName: channel.snippet.title,
+      profileName: username,
       followers: parseInt(channel.statistics.subscriberCount) || 0,
       likes: null,
       views: parseInt(channel.statistics.viewCount) || 0,
@@ -192,7 +146,7 @@ export async function fetchTikTokMetricsByUsername(
     const user = data.userInfo?.user || {};
 
     return {
-      profileName: user.nickname || username,
+      profileName: username,
       followers: Number(stats.followerCount) || 0,
       likes: Number(stats.heartCount) || 0,
       views: null,
@@ -213,49 +167,3 @@ export async function fetchTikTokMetricsByUsername(
     throw error;
   }
 }
-
-
-
-// export async function fetchTikTokMetricsByUsername(username: string): Promise<NormalizedMetrics> {
-//   const apiKey = process.env.TIKAPI_KEY;
-//   if (!apiKey) throw new Error("TikAPI API key not set");
-
-//   // const response = await fetch(`https://api.tikapi.io/public/check?username=${encodeURIComponent(username)}`, {
-//   //   headers: {
-//   //     Authorization: apiKey,
-//   //   },
-//   // });
-//   const api = TikAPI(apiKey);
-//   try {
-//   const response = await api.public.check({
-//     username: "darimooch"
-//   });
-
-//   // Parse response
-//   const data = await response.json();
-
-//   // Extract stats safely
-//   const stats = data.userInfo?.stats || {};
-//   const user = data.userInfo?.user || {};
-
-//   return {
-//     profileName: user.nickname || "darimooch",
-//     followers: stats.followerCount || 0,
-//     likes: stats.heartCount || 0,
-//     views: null, // TikTok API does not provide total video views
-//     posts: stats.videoCount || 0,
-//     avatar: user.avatarLarger || user.avatarMedium || user.avatarThumb || undefined,
-//     additionalData: {
-//       description: user.signature || "",
-//       lastUpdated: new Date().toISOString(),
-//     },
-//   };
-
-// } catch (error) {
-//   if (error.response) {
-//     console.error("API error:", error.response.status);
-//   } else {
-//     console.error("Unexpected error:", error.message);
-//   }
-// }
-// };
