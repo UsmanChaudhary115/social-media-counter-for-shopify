@@ -81,6 +81,9 @@
 
 
 import fetch from "node-fetch";
+import TikAPI  from "tikapi";
+import ValidationException from "tikapi";
+import ResponseException from "tikapi";
 
 export interface NormalizedMetrics {
   profileName: string;
@@ -155,44 +158,104 @@ export async function fetchYouTubeMetricsByUsername(username: string): Promise<N
   }
 }
 
-export async function fetchTikTokMetricsByUsername(username: string): Promise<NormalizedMetrics> {
+interface TikAPIResponse {
+  userInfo?: {
+    stats?: {
+      followerCount?: number;
+      heartCount?: number;
+      videoCount?: number;
+    };
+    user?: {
+      nickname?: string;
+      avatarLarger?: string;
+      avatarMedium?: string;
+      avatarThumb?: string;
+      signature?: string;
+    };
+  };
+}
+
+export async function fetchTikTokMetricsByUsername(
+  username: string
+): Promise<NormalizedMetrics> {
   const apiKey = process.env.TIKAPI_KEY;
-  if (!apiKey) {
-    console.error("TikAPI API key not set in environment variables");
-    throw new Error("TikAPI API key not set");
-  }
-  console.log("Fetching TikTok metrics for username:", username);
+  if (!apiKey) throw new Error("TikAPI API key not set");
+
+  const api = TikAPI(apiKey);
 
   try {
-    const response = await fetch(`https://api.tikapi.io/public/check?username=${encodeURIComponent(username)}`, {
-      headers: {
-        Authorization: apiKey,
-      },
-    });
-    console.log("TikTok response status:", response.status);
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error("TikTok API error:", errorText);
-      throw new Error(`TikAPI error: ${response.status} ${errorText}`);
-    }
-    const result = await response.json() as any;
-    console.log("TikTok API response:", result);
-    if (result.status !== "success" || !result.data) {
-      throw new Error("TikAPI returned error or missing data");
-    }
+    const raw = await api.public.check({ username });
+    console.log("TikAPI raw response for", username, ":", raw);
+
+    const data = raw.json; // <-- unwrap JSON here
+    const stats = data.userInfo?.stats || {};
+    const user = data.userInfo?.user || {};
+
     return {
-      profileName: result.data.username,
-      followers: result.data.follower_count,
-      likes: result.data.likes_count,
+      profileName: user.nickname || username,
+      followers: Number(stats.followerCount) || 0,
+      likes: Number(stats.heartCount) || 0,
       views: null,
-      posts: result.data.video_count,
-      avatar: result.data.avatar,
+      posts: Number(stats.videoCount) || 0,
+      avatar:
+        user.avatarLarger || user.avatarMedium || user.avatarThumb || undefined,
       additionalData: {
+        description: user.signature || "",
         lastUpdated: new Date().toISOString(),
       },
     };
-  } catch (error) {
-    console.error("fetchTikTokMetricsByUsername error:", error);
+  } catch (error: any) {
+    if (error.response) {
+      console.error("API error:", error.response.status);
+    } else {
+      console.error("Unexpected error:", error.message);
+    }
     throw error;
   }
 }
+
+
+
+// export async function fetchTikTokMetricsByUsername(username: string): Promise<NormalizedMetrics> {
+//   const apiKey = process.env.TIKAPI_KEY;
+//   if (!apiKey) throw new Error("TikAPI API key not set");
+
+//   // const response = await fetch(`https://api.tikapi.io/public/check?username=${encodeURIComponent(username)}`, {
+//   //   headers: {
+//   //     Authorization: apiKey,
+//   //   },
+//   // });
+//   const api = TikAPI(apiKey);
+//   try {
+//   const response = await api.public.check({
+//     username: "darimooch"
+//   });
+
+//   // Parse response
+//   const data = await response.json();
+
+//   // Extract stats safely
+//   const stats = data.userInfo?.stats || {};
+//   const user = data.userInfo?.user || {};
+
+//   return {
+//     profileName: user.nickname || "darimooch",
+//     followers: stats.followerCount || 0,
+//     likes: stats.heartCount || 0,
+//     views: null, // TikTok API does not provide total video views
+//     posts: stats.videoCount || 0,
+//     avatar: user.avatarLarger || user.avatarMedium || user.avatarThumb || undefined,
+//     additionalData: {
+//       description: user.signature || "",
+//       lastUpdated: new Date().toISOString(),
+//     },
+//   };
+
+// } catch (error) {
+//   if (error.response) {
+//     console.error("API error:", error.response.status);
+//   } else {
+//     console.error("Unexpected error:", error.message);
+//   }
+// }
+// };

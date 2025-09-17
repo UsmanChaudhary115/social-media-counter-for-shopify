@@ -1,12 +1,13 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
-client_id = "72622249f28fad1dfb39724ff878e184"
+client_id = "b9e96eb95b513b9eca2cedead8c1492a"
 name = "social-media-counter"
-application_url = "https://example.com/"
+application_url = "https://situation-satisfied-swaziland-brothers.trycloudflare.com"
 embedded = true
-handle = "social-media-counter-3"
+handle = "social-media-counter-4"
 
 [build]
+include_config_on_deploy = true
 automatically_update_urls_on_dev = true
 
 [webhooks]
@@ -17,7 +18,7 @@ api_version = "2025-07"
 scopes = ""
 
 [auth]
-redirect_urls = [ "https://example.com/api/auth" ]
+redirect_urls = ["https://situation-satisfied-swaziland-brothers.trycloudflare.com/auth/callback", "https://situation-satisfied-swaziland-brothers.trycloudflare.com/auth/shopify/callback", "https://situation-satisfied-swaziland-brothers.trycloudflare.com/api/auth/callback"]
 
 [pos]
 embedded = false
