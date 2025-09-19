@@ -85,4 +85,4 @@
     "seed": "tsx prisma/seed.ts"
   },
   "author": "vincentsahl"
-}
+} 

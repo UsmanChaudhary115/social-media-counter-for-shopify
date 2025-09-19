@@ -1,41 +1,3 @@
-// Pinterest v5 API fetcher
-export async function fetchPinterestMetricsByUsername(username: string, shopDomain: string): Promise<NormalizedMetrics> {
-  // Find the Pinterest account and token for this shop
-  const prisma = (await import("../db.server")).default;
-  const shop = await prisma.shop.findUnique({ where: { shopDomain } });
-  if (!shop) throw new Error("Shop not found");
-  const pinterestAccount = await prisma.socialAccount.findFirst({
-    where: { shopId: shop.id, platformId: "pinterest" },
-    include: { token: true },
-  });
-  if (!pinterestAccount || !pinterestAccount.token?.accessToken) {
-    throw new Error("Pinterest account or access token not found. Please authenticate first.");
-  }
-  const accessToken = pinterestAccount.token.accessToken;
-
-  // Fetch user info from Pinterest v5 API
-  const res = await fetch("https://api.pinterest.com/v5/user_account", {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Pinterest API error: ${res.status} ${errText}`);
-  }
-  const data = await res.json();
-  // Normalize Pinterest data (adjust fields as needed)
-  return {
-    profileName: data.username || username,
-    followers: data.follower_count || 0,
-    likes: null,
-    views: null,
-    posts: data.pin_count || 0,
-    avatar: data.profile_image || undefined,
-    additionalData: {
-      description: data.about || "",
-      lastUpdated: new Date().toISOString(),
-    },
-  };
-}
 import fetch from "node-fetch";
 import TikAPI  from "tikapi";
 
@@ -112,23 +74,6 @@ export async function fetchYouTubeMetricsByUsername(username: string): Promise<N
   }
 }
 
-interface TikAPIResponse {
-  userInfo?: {
-    stats?: {
-      followerCount?: number;
-      heartCount?: number;
-      videoCount?: number;
-    };
-    user?: {
-      nickname?: string;
-      avatarLarger?: string;
-      avatarMedium?: string;
-      avatarThumb?: string;
-      signature?: string;
-    };
-  };
-}
-
 export async function fetchTikTokMetricsByUsername(
   username: string
 ): Promise<NormalizedMetrics> {
@@ -166,4 +111,42 @@ export async function fetchTikTokMetricsByUsername(
     }
     throw error;
   }
+}
+
+export async function fetchPinterestMetricsByUsername(username: string, shopDomain: string): Promise<NormalizedMetrics> {
+  // Find the Pinterest account and token for this shop
+  const prisma = (await import("../db.server")).default;
+  const shop = await prisma.shop.findUnique({ where: { shopDomain } });
+  if (!shop) throw new Error("Shop not found");
+  const pinterestAccount = await prisma.socialAccount.findFirst({
+    where: { shopId: shop.id, platformId: "pinterest" },
+    include: { token: true },
+  });
+  if (!pinterestAccount || !pinterestAccount.token?.accessToken) {
+    throw new Error("Pinterest account or access token not found. Please authenticate first.");
+  }
+  const accessToken = pinterestAccount.token.accessToken;
+
+  // Fetch user info from Pinterest v5 API
+  const res = await fetch("https://api.pinterest.com/v5/user_account", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Pinterest API error: ${res.status} ${errText}`);
+  }
+  const data = await res.json();
+  // Normalize Pinterest data (adjust fields as needed)
+  return {
+    profileName: username,
+    followers: data.follower_count || 0,
+    likes: null,
+    views: null,
+    posts: data.pin_count || 0,
+    avatar: data.profile_image || undefined,
+    additionalData: {
+      description: data.about || "",
+      lastUpdated: new Date().toISOString(),
+    },
+  };
 }
